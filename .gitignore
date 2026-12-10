@@ -1,9 +1,9 @@
-@"
 .venv/
 .env
 __pycache__/
 *.pyc
 audio/
+models/
 *.wav
-.streamlit/
-"@ | Set-Content .gitignore
+*.mp3
+.streamlit/secrets.toml

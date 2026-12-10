@@ -9,7 +9,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 # CONFIGURATION
 # ==================================================
 
-FAQ_PATH = Path("data/college_faq.txt")
+FAQ_PATH = Path(__file__).resolve().parent / "data" / "college_faq.txt"
 
 RELEVANCE_THRESHOLD = 0.20
 
