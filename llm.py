@@ -7,6 +7,11 @@ load_dotenv()
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_FALLBACK_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+]
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -65,19 +70,47 @@ ANSWER:
 """.strip()
 
 
+def _is_transient_api_error(exc):
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in ("503", "429", "service_unavailable", "high demand", "overloaded", "rate")
+    )
+
+
 def _generate_with_gemini(prompt, api_key):
     from google import genai
+    from google.genai import types
 
-    model = _get_config("GEMINI_MODEL", GEMINI_MODEL)
-    client = genai.Client(api_key=api_key)
-    interaction = client.interactions.create(
-        model=model,
-        input=prompt,
-        store=False,
+    configured_model = _get_config("GEMINI_MODEL", GEMINI_MODEL)
+    candidate_models = list(dict.fromkeys([configured_model, *GEMINI_FALLBACK_MODELS]))
+
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=25000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
     )
-    if not interaction.output_text:
-        raise RuntimeError("Gemini API returned an empty response.")
-    return interaction.output_text.strip()
+
+    last_error = None
+    for model in candidate_models:
+        try:
+            interaction = client.interactions.create(
+                model=model,
+                input=prompt,
+                store=False,
+            )
+            if not interaction.output_text:
+                raise RuntimeError(f"Gemini model {model} returned an empty response.")
+            return interaction.output_text.strip()
+        except Exception as exc:
+            last_error = exc
+            if _is_transient_api_error(exc):
+                continue
+            raise
+
+    raise last_error
 
 
 def _generate_with_groq(prompt, api_key):
@@ -132,10 +165,16 @@ def generate_answer(question, context):
     prompt = _build_prompt(question, context)
 
     gemini_key = _get_config("GEMINI_API_KEY") or _get_config("GOOGLE_API_KEY")
-    if gemini_key:
-        return _generate_with_gemini(prompt, gemini_key)
-
     groq_key = _get_config("GROQ_API_KEY")
+
+    if gemini_key:
+        try:
+            return _generate_with_gemini(prompt, gemini_key)
+        except Exception:
+            if groq_key:
+                return _generate_with_groq(prompt, groq_key)
+            raise
+
     if groq_key:
         return _generate_with_groq(prompt, groq_key)
 

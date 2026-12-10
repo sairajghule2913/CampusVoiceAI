@@ -148,6 +148,16 @@ def _handle_error(e):
             "with `llama3.2:3b`."
         )
     elif (
+        "503" in error_message
+        or "429" in error_message
+        or "service_unavailable" in error_message
+        or "high demand" in error_message
+    ):
+        st.warning(
+            "⏳ **The AI service is temporarily busy.**\n\n"
+            "Please wait a few seconds and try asking your question again."
+        )
+    elif (
         "whisper" in error_message
         or "audio" in error_message
         or "ffmpeg" in error_message
